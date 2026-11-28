@@ -1,0 +1,6 @@
+# Working files from Claude: never publish these (they include the game server and answers)
+Claude outputs/
+*.ts
+*.sql
+run_code_*.txt
+OrderFlow.html

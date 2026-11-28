@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order Flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500&display=swap">
+<style>
+/* VOICE work: a graded simulation students use for an hour and defend later; calm, exact, trustworthy
+   IDEA a modern brokerage's trading app: a quote bar, a progress tracker, order tickets, a price chart
+   PICTURE Larkspur's share price drawn live beside each stage's exhibit (matrix, segment table, tree, auction clock)
+   COLOUR white cards on a quiet grey-green canvas; W&M green #004E38 leads controls and data; gold #B79257 for detail; spirit gold marks the live point
+   TYPE Geist 600/700 for titles and figures + Geist for text, tabular numbers
+   LAYOUT quote bar and stepper on top; stage column left, sticky market card right; phone: bar, chart, stage */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f4f3,#111112);--surface:light-dark(#ffffff,#1a1a1c);--sunk:light-dark(#f8f8f7,#151517);
+--ink:light-dark(#151515,#ececec);--mut:light-dark(#5e5e5c,#a4a4a2);--faint:light-dark(#8d8d8a,#78787a);
+--line:light-dark(#e7e6e3,#2a2a2d);--line2:light-dark(#d5d4d0,#3a3a3e);
+--green:light-dark(#004E38,#4fb38a);--greenbtn:#004E38;--greenhov:#00664a;--tint:light-dark(rgba(0,78,56,.06),rgba(79,179,138,.1));
+--gold:light-dark(#9a7740,#c9a66b);--goldsoft:light-dark(#f6efe2,#2a2318);--spirit:#FDB714;
+--up:light-dark(#0f7a52,#5fd39c);--down:light-dark(#b42318,#ff8a7a);
+--shadow:0 1px 2px rgba(0,0,0,.05),0 1px 1px rgba(0,0,0,.03)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Geist,"Inter",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:Geist,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0;font-weight:650}
+h2{font-size:clamp(28px,3.2vw,38px);text-wrap:balance}
+h3{font-size:18px;margin:28px 0 12px}
+p{margin:0 0 12px;max-width:70ch}
+b{font-weight:600}
+.num,td.r,.px,.big,.kv b{font-variant-numeric:tabular-nums}
+.num{white-space:nowrap}
+/* app bar */
+.app{background:var(--surface);border-bottom:1px solid var(--line)}
+.bar{max-width:1240px;margin:0 auto;padding:14px max(4vw,16px);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:12px}
+.mark{width:38px;height:38px;flex:none}
+.wm b{display:block;font-size:19px;letter-spacing:-.02em;font-weight:700;line-height:1.1}
+.wm span{display:block;font-size:13px;color:var(--mut)}
+.quote{display:flex;align-items:center;gap:12px;background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:8px 14px}
+.quote .sym{font-size:13px;font-weight:600;color:var(--gold);letter-spacing:.02em}
+.quote .px{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.chg{font-size:13px;font-weight:600;padding:3px 8px;border-radius:999px;background:var(--sunk);color:var(--mut);white-space:nowrap}
+.chg.up{color:var(--up);background:light-dark(#e7f5ee,#12291f)}.chg.down{color:var(--down);background:light-dark(#fdecea,#2c1614)}
+/* stepper */
+.stepwrap{border-top:1px solid var(--line)}
+.steps{list-style:none;margin:0 auto;max-width:1240px;padding:0 max(4vw,16px);display:flex;overflow-x:auto}
+.steps li{flex:1 1 auto;display:flex;align-items:center;gap:9px;padding:13px 0;font-size:14px;color:var(--mut);white-space:nowrap}
+.steps li:not(:last-child)::after{content:"";flex:1 1 20px;min-width:10px;height:2px;border-radius:2px;background:var(--line);margin:0 10px}
+.steps li.done:not(:last-child)::after{background:var(--green)}
+.dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;border:1.5px solid var(--line2);color:var(--mut);background:var(--surface);flex:none}
+.dot svg{width:14px;height:14px}
+.steps li.done .dot{background:var(--green);border-color:var(--green);color:#fff}
+:root[data-theme=dark] .steps li.done .dot{color:#111112}
+.steps li.now{color:var(--ink);font-weight:600}
+.steps li.now .dot{border-color:var(--green);color:var(--green);box-shadow:0 0 0 4px var(--tint)}
+.steps li.done.now .dot{color:#fff}
+:root[data-theme=dark] .steps li.done.now .dot{color:#111112}
+@media(max-width:1360px){.steps li:not(.now) .lbl{display:none}}
+@media(max-width:760px){.steps li{flex:none}.steps li:not(:last-child)::after{flex:none;width:14px;margin:0 6px}.tk-h span{display:none}}
+/* layout */
+main{max-width:1240px;margin:0 auto;padding:28px max(4vw,16px) 40px;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:940px){main{grid-template-columns:minmax(0,1fr)}}
+body[data-view=start] main,body[data-view=ga] main{grid-template-columns:minmax(0,1fr)}
+body[data-view=start] .tape,body[data-view=ga] .tape{display:none}
+.stage{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(20px,3vw,36px);box-shadow:var(--shadow)}
+.tape{position:sticky;top:16px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow)}
+@media(max-width:940px){.tape{position:static}}
+.card-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:4px}
+.card-h h3{margin:0;font-size:16px}
+.tape .sub{color:var(--mut);font-size:13px;margin:0 0 6px}
+.fig{position:relative;height:240px;margin:0 -6px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.tape svg text{font:12px Geist,system-ui,sans-serif;fill:var(--faint);paint-order:stroke;stroke:var(--surface);stroke-width:4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+thead th{font-weight:500;color:var(--mut);font-size:13px;background:var(--sunk);border-bottom:1px solid var(--line)}
+thead th:first-child{border-top-left-radius:8px}thead th:last-child{border-top-right-radius:8px}
+td.r,th.r{text-align:right}
+.ledger{margin-top:8px}.ledger td,.ledger th{padding:8px 6px;font-size:14px}
+.pos{color:var(--up)}.neg{color:var(--down)}
+/* stage content */
+.ch{display:inline-block;font-size:13px;font-weight:600;color:var(--gold);background:var(--goldsoft);border-radius:999px;padding:3px 10px;vertical-align:.35em;margin-left:10px;letter-spacing:0}
+.lede{font-size:17px;margin:16px 0 20px;color:var(--ink)}
+.lede>b:first-child{display:inline-block;font-size:13px;font-weight:600;color:var(--gold);background:var(--goldsoft);border-radius:999px;padding:2px 10px;margin-right:8px;vertical-align:2px}
+.concept{display:grid;grid-template-columns:36px minmax(0,1fr);gap:14px;background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:20px 0}
+.concept .ci{width:36px;height:36px;border-radius:10px;background:var(--goldsoft);display:grid;place-items:center;color:var(--gold)}
+.concept .ci svg{width:20px;height:20px}
+.concept p{margin:0;font-size:15px}
+.concept b{color:var(--ink)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;margin:18px 0}
+.mx{min-width:480px;border:1px solid var(--line);border-radius:10px;border-collapse:separate;border-spacing:0;overflow:hidden}
+.mx td{text-align:center;padding:14px 8px;border-left:1px solid var(--line)}
+.mx tr:last-child td,.mx tr:last-child th{border-bottom:0}
+.mx td .a{font-weight:650;font-size:20px;display:block;letter-spacing:-.01em}
+.mx td .b{font-size:13px;color:var(--mut)}
+.mx td.hit{background:var(--tint);box-shadow:inset 0 0 0 2px var(--green)}
+.mx thead th{text-align:center}
+.mx th.rowh{vertical-align:middle;text-align:left;font-weight:500;color:var(--mut);font-size:13px;background:var(--sunk);white-space:nowrap}
+/* ticket */
+.ticket{border:1px solid var(--line2);border-radius:14px;margin:24px 0 4px;background:var(--surface);overflow:hidden}
+.tk-h{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 20px;background:var(--sunk);border-bottom:1px solid var(--line)}
+.tk-h h3{margin:0;font-size:16px}
+.tk-h span{font-size:13px;color:var(--mut)}
+.tk-b{padding:20px}
+.tk-b>p:last-child{margin:18px -20px -20px;padding:14px 20px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:10px;max-width:none;background:var(--sunk)}
+fieldset{border:0;padding:0;margin:0 0 18px}
+legend{font-weight:600;margin-bottom:10px;padding:0;font-size:15px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.opt{display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 14px;border:1px solid var(--line2);border-radius:10px;background:var(--surface);cursor:pointer;font-size:15px;transition:border-color .15s,background .15s}
+.opt:hover{border-color:var(--green)}
+.opt:has(input:checked){border-color:var(--green);background:var(--tint);box-shadow:inset 0 0 0 1px var(--green);font-weight:600}
+input[type=radio]{accent-color:var(--greenbtn);width:18px;height:18px;margin:0;flex:none}
+label.f{display:block;font-weight:600;margin:0 0 6px;font-size:15px}
+input[type=text],input[type=number],textarea{font:16px Geist,system-ui,sans-serif;color:var(--ink);background:var(--surface);border:1px solid var(--line2);border-radius:10px;padding:11px 13px;width:100%;transition:border-color .15s,box-shadow .15s}
+input[type=number]{max-width:12em}
+input:hover,textarea:hover{border-color:var(--faint)}
+textarea{min-height:116px;resize:vertical;line-height:1.5}
+input:focus,textarea:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 4px var(--tint)}
+button:focus-visible,.opt:has(input:focus-visible){outline:3px solid var(--spirit);outline-offset:2px}
+.wc{font-size:13px;color:var(--mut);margin-top:6px}
+.wc.ok{color:var(--up)}
+.pnote{font-size:13px;color:var(--down);margin-top:6px}
+.row{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;margin-bottom:16px}
+button{font:600 15px Geist,system-ui,sans-serif;min-height:44px;padding:10px 20px;border-radius:10px;border:1px solid var(--greenbtn);background:var(--greenbtn);color:#fff;cursor:pointer;transition:background .15s,transform .05s}
+button:hover:not(:disabled){background:var(--greenhov);border-color:var(--greenhov)}
+button:active:not(:disabled){transform:translateY(1px)}
+button.ghost{background:var(--surface);color:var(--ink);border-color:var(--line2)}
+button.ghost:hover:not(:disabled){background:var(--sunk);border-color:var(--faint)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.qrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.qbtn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 8px;background:var(--surface);color:var(--ink);border:1px solid var(--line2)}
+.qbtn:hover:not(:disabled){background:var(--tint);border-color:var(--green)}
+.qbtn small{font-weight:500;color:var(--mut);font-size:13px}
+.err{color:var(--down);font-weight:600;margin:10px 0 0;font-size:14px}
+.result{background:var(--surface);border:1px solid var(--line2);border-radius:14px;padding:20px 22px;margin:24px 0}
+.result>p:last-child{margin-bottom:0}
+.rl{font-size:14px;color:var(--mut);margin:0 0 2px}
+.badge{display:inline-block;white-space:nowrap;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sunk);color:var(--mut)}
+.badge.win{background:light-dark(#e7f5ee,#12291f);color:var(--up)}
+.big{font-weight:700;font-size:clamp(30px,4vw,40px);letter-spacing:-.03em;line-height:1.1;margin-bottom:6px}
+.debrief h3{margin-top:28px}
+.debrief p{max-width:72ch}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin:14px 0 18px}
+.kv div{background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kv b{display:block;font-size:22px;font-weight:650;letter-spacing:-.02em}
+.kv span{font-size:13px;color:var(--mut);line-height:1.35;display:block;margin-top:2px}
+.tree{height:400px;background:var(--sunk);border:1px solid var(--line);border-radius:12px}
+.tree svg text{font:13px Geist,system-ui,sans-serif;fill:var(--mut);paint-order:stroke;stroke:var(--sunk);stroke-width:4px}
+.tl{list-style:none;padding:0;margin:20px 0;counter-reset:tl}
+.tl li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);counter-increment:tl}
+.tl li::before{content:counter(tl);width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;background:var(--tint);color:var(--green)}
+.tl li span{font-size:15px}
+.tl .ch{margin:0;vertical-align:0}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,36px);align-items:start}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+.form{background:var(--sunk);border:1px solid var(--line);border-radius:14px;padding:20px}
+.form h3{margin:0 0 6px}
+.form .row>div{flex:1 1 100%}
+.form button{width:100%;margin-top:6px}
+.form+.form{margin-top:16px}
+.form .kv{margin:12px 0 0;grid-template-columns:repeat(3,minmax(0,1fr))}
+.form .kv b{font-size:18px}
+.rs{border-top:1px solid var(--line);padding-top:4px;margin-top:20px}
+.rs h3{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rs .ch{margin:0;vertical-align:0}
+.rs dl{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px 16px;margin:0}
+.rs dt{color:var(--mut);font-size:14px;padding-top:2px}
+.rs dd{margin:0}
+@media(max-width:600px){.rs dl{grid-template-columns:minmax(0,1fr)}.rs dt{padding-top:8px}}
+.quote2{background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:6px 0;color:var(--ink);font-size:15px}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:14px 0}
+details summary{cursor:pointer;font-weight:600;font-size:15px}
+details[open] summary{margin-bottom:12px}
+.codebox{font:13px "Geist Mono",ui-monospace,Menlo,monospace;word-break:break-all;background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:12px 14px;max-height:140px;overflow:auto;color:var(--mut)}
+.note{font-size:14px;color:var(--mut)}
+.sheet{background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:6px 18px;margin:18px 0 12px}
+.sheet dl{margin:0;display:grid}
+.sheet dl>div{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:4px 18px;padding:10px 0;border-bottom:1px solid var(--line)}
+.sheet dl>div:last-child{border-bottom:0}
+.sheet dt{color:var(--mut);font-size:14px}
+.sheet dd{margin:0;font-size:15px}
+@media(max-width:600px){.sheet dl>div{grid-template-columns:minmax(0,1fr)}}
+.dfig{position:relative;height:300px;margin:8px 0 6px}.dfig>svg{position:absolute;inset:0;width:100%;height:100%}
+.dfig svg text{font:12px Geist,system-ui,sans-serif;fill:var(--faint);paint-order:stroke;stroke:var(--surface);stroke-width:4px}
+.dleg{display:none;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin:0 0 12px}.dleg i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.method{font-size:15px;color:var(--ink);padding-left:20px;margin:0 0 8px}
+.method li{margin-bottom:4px}
+.mxin{min-width:440px}
+.mxin td{padding:10px 8px;border-left:1px solid var(--line)}
+.mxin td label{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:12px;font-weight:600;color:var(--faint);margin:3px 0}
+.mxin input{width:6.2em;max-width:none;padding:7px 9px;font-size:15px;text-align:right}
+.mxin input.given{background:var(--sunk);color:var(--mut)}
+.mxin input.good{border-color:var(--up);box-shadow:inset 0 0 0 1px var(--up)}
+.mxin input.bad{border-color:var(--down);box-shadow:inset 0 0 0 1px var(--down)}
+.mxin th.rowh{vertical-align:middle;white-space:nowrap;font-weight:500;color:var(--mut);font-size:13px;background:var(--sunk)}
+.tin{min-width:0}.tin td{border-left:0;vertical-align:middle}.tin td.r{width:8.5em}.tin input{width:7.5em}
+.bim{border-collapse:collapse;width:auto;min-width:460px;margin:6px 0 10px}
+.bim th,.bim td{background:none;border:0;padding:0}
+.bim .pl{font-weight:600;color:var(--ink);font-size:15px;text-align:center;padding:2px 0 8px}
+.bim .vl{width:30px;padding:0 10px 0 0;vertical-align:middle;text-align:center}
+.bim .vl span{writing-mode:vertical-rl;transform:rotate(180deg);display:inline-block}
+.bim .cl{font-size:13px;color:var(--mut);font-weight:500;text-align:center;padding:0 8px 8px;white-space:nowrap}
+.bim .rh{font-size:13px;color:var(--mut);font-weight:500;text-align:right;padding:0 12px 0 0;white-space:nowrap;vertical-align:middle}
+.bim td{border:1px solid var(--line2);text-align:center;padding:16px 14px;font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap;background:var(--surface);color:var(--ink)}
+.bim td.hit{background:var(--tint);box-shadow:inset 0 0 0 2px var(--green)}
+.bim td .pair{display:inline-flex;align-items:center;gap:2px}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.bim td .pp{color:var(--faint);font-size:15px}
+.bim.inp td{padding:6px 4px}.bim.inp .rh{padding-right:8px}
+.bim input{width:4.3em;max-width:none;padding:6px 5px;font-size:15px;text-align:right}
+.bim input.given{background:var(--sunk);color:var(--mut)}
+.bim input.good{border-color:var(--up);box-shadow:inset 0 0 0 1px var(--up)}
+.bim input.bad{border-color:var(--down);box-shadow:inset 0 0 0 1px var(--down)}
+.cap{font-size:14px;color:var(--mut);margin:-4px 0 8px}
+@media(max-width:600px){.bim{min-width:0;width:100%}.bim td{padding:8px 4px;font-size:13px;white-space:normal;line-height:1.3}.bim .cl{white-space:normal;padding:0 2px 6px;font-size:12px}.bim .rh{padding-right:6px;font-size:12px;white-space:normal}.bim .vl{width:20px;padding-right:2px}.bim.inp .pair{flex-direction:column;gap:4px}.bim.inp .pp{display:none}.bim.inp input{width:100%;min-width:3.4em;font-size:14px}}
+.tree{position:relative}.tree>svg{position:absolute;inset:0;width:100%;height:100%}
+.tleaf{position:absolute;inset:0;pointer-events:none}
+.lf{position:absolute;transform:translateY(-50%);pointer-events:auto;font-size:12px;background:var(--surface);border:1px solid var(--line2);border-radius:10px;padding:7px 10px}
+.lf-n{display:block;font-weight:600;color:var(--ink);font-size:13px;margin-bottom:5px;white-space:nowrap}
+.lf-in{display:flex;gap:10px}
+.lf-in label{display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:500;color:var(--mut);font-size:12px;flex:1}
+.lf-in input{width:5em;max-width:none;padding:5px 6px;font-size:15px;text-align:right}
+.lf-in input.given{background:var(--sunk);color:var(--mut)}
+.lf-in input.good{border-color:var(--up);box-shadow:inset 0 0 0 1px var(--up)}
+.lf-in input.bad{border-color:var(--down);box-shadow:inset 0 0 0 1px var(--down)}
+.tleaf.narrow .lf-in{flex-direction:column;gap:5px}
+.lf-v{display:flex;gap:12px;font-size:13px;color:var(--mut);white-space:nowrap}.lf-v b{color:var(--ink)}
+.tree{overflow:hidden}
+.strip{margin:6px 0 4px}
+.wk{width:auto;border-collapse:separate;border-spacing:3px}
+.wk th{font-size:12px;color:var(--mut);font-weight:500;text-align:left;padding:2px 8px 2px 0;border:0;background:none;white-space:nowrap}
+.wk td{min-width:30px;text-align:center;font-size:12px;padding:5px 2px;border:0;border-radius:6px;color:var(--mut)}
+.wk td.p0{background:light-dark(#fdecea,#2c1614);color:var(--down);font-weight:600}
+.wk td.p1{background:var(--goldsoft);color:var(--gold);font-weight:600}
+.wk td.p2{background:light-dark(#e7f5ee,#12291f);color:var(--up);font-weight:600}
+.seq{font:13px "Geist Mono",ui-monospace,monospace;letter-spacing:.08em;word-break:break-all;background:var(--sunk);border-radius:6px;padding:2px 6px}
+.flinks{display:flex;gap:18px}
+.steps-plain{padding-left:22px}
+footer{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px) 32px;color:var(--mut);font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+footer a{color:var(--mut)}
+@media(max-width:600px){.stage{padding:18px 14px}.tk-b{padding:14px}.tk-b>p:last-child{margin:14px -14px -14px;padding:12px 14px}.tk-h{padding:12px 14px}.mxin{min-width:0}.mxin td{padding:6px 3px}.mxin th.rowh{white-space:normal;font-size:12px;padding:6px 4px;width:3.6em}.mxin td label{gap:3px}.mxin input{width:100%;padding:6px 3px;font-size:15px}.mxin thead th{font-size:12px;padding:6px 3px}table{font-size:13px}th,td{padding:7px 6px}.mx{min-width:0}.mx td{padding:10px 4px}.mx .bl{display:none}.mx th.rowh{white-space:normal}.mx td .a{font-size:17px}.tree{height:auto}.quote .px{font-size:20px}.stage{border-radius:12px}.qrow{gap:6px}}
+@media(prefers-reduced-motion:no-preference){.flash{animation:fl 1.1s ease}@keyframes fl{0%{color:var(--up)}100%{color:var(--ink)}}}
+.board{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.btab td,.btab th{padding:7px 5px;font-size:13px;white-space:nowrap}
+.btab tr.me td{background:var(--tint);font-weight:600}
+</style>
+</head>
+<body>
+<header class="app">
+  <div class="bar">
+    <div class="logo">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#004E38"/><path d="M12 31 L27 10" stroke="#B79257" stroke-width="1.8" stroke-linecap="round"/><ellipse cx="14.2" cy="27.6" rx="3.4" ry="2.2" transform="rotate(-54 14.2 27.6)" fill="#B79257"/><ellipse cx="18.4" cy="21.8" rx="3" ry="2" transform="rotate(-54 18.4 21.8)" fill="#D8BE8E"/><ellipse cx="22.4" cy="16.2" rx="2.6" ry="1.8" transform="rotate(-54 22.4 16.2)" fill="#B79257"/><circle cx="27" cy="10" r="2.2" fill="#FDB714"/></svg>
+      <div class="wm"><b>Order Flow</b><span>Larkspur Securities · Managerial economics simulation</span></div>
+    </div>
+    <div class="quote" aria-live="polite"><span class="sym" id="sym">LRKS</span><span class="px" id="px">$40.00</span><span class="chg" id="chg">IPO price</span></div>
+  </div>
+  <nav class="stepwrap" aria-label="Stages"><ol class="steps" id="rail"></ol></nav>
+</header>
+<main>
+  <section class="stage" id="stage" aria-live="polite"></section>
+  <aside class="tape" id="tape">
+    <div class="card-h"><h3>Share price</h3><span class="note">LRKS since IPO</span></div>
+    <p class="sub">After each stage the price moves by Larkspur's profit surprise ÷ 50M shares × 12.5 P/E.</p>
+    <div class="fig" id="chart"><svg id="svg" role="img" aria-label="Larkspur share price by stage"></svg></div>
+    <div class="scroll"><table class="ledger" id="ledger"></table></div>
+    <section class="board" id="board" hidden><div class="card-h"><h3>Class scoreboard</h3><span class="note" id="bsub"></span></div><p class="sub">Each team's share price move by stage. Teams appear as they finish each stage; every team is measured against its own market's expectations.</p><div class="scroll"><table class="ledger btab" id="btab"></table></div></section>
+  </aside>
+</main>
+<footer><span>Fictional firms and numbers, generated for each team key. Built for a managerial economics course using Froeb et al., <i>Managerial Economics</i>, 6th ed.</span><span class="flinks"><a href="#" data-act="exit">Exit to start</a></span></footer>
+<script>
+{
+const API = 'https://pfbzaolssbdhqyiqzrgt.supabase.co/functions/v1/order-flow';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const r2 = x => Math.round(x * 100) / 100;
+const fm = x => (x < 0 ? '−' : '') + '$' + Math.abs(x).toFixed(2) + 'M';
+const sg = x => (x >= 0 ? '+' : '−') + '$' + Math.abs(x).toFixed(2);
+const n2 = x => (x < 0 ? '−' : '') + Math.abs(x).toFixed(2);
+const words = s => (s || '').trim().split(/\s+/).filter(Boolean).length;
+const val = (id, d = '') => (draft[id] ?? d);
+const FIRM = 'Larkspur Securities', SYM = 'LRKS', P0 = 40;
+const STAGES = [
+  { id: 's1', t: 'Sealed pricing' }, { id: 's2', t: 'Weekly price war' }, { id: 's3', t: 'Pricing the Pro tier' },
+  { id: 'ml', t: 'Margin lending' }, { id: 'au', t: 'Three auctions' }, { id: 's4', t: 'The entrant' }, { id: 's5', t: 'The routing deal' }
+];
+const LS = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+let login = LS.get('of-login'), draft = {}, view = 'start', last = null, rev = 0, busy = false;
+
+/* ---------- activity log: kept as a delta and sent with each request ---------- */
+let seg = { id: null, t: 0 }, away = false, awayT = 0, pend = { s: {} };
+const actRec = id => (pend.s[id] = pend.s[id] || { ms: 0, awayMs: 0, leaves: 0, maxAway: 0 });
+function actFlush() {
+  const t = Date.now();
+  if (login && seg.id) { const r = actRec(seg.id); if (away) r.awayMs += t - seg.t; else r.ms += t - seg.t; }
+  seg.t = t;
+}
+function actTrack(id) { actFlush(); if (id !== seg.id) { seg.id = id; seg.t = Date.now(); } }
+function actAway(isAway) {
+  if (isAway === away) return;
+  actFlush();
+  if (isAway) { away = true; awayT = Date.now(); return; }
+  away = false;
+  const d = Date.now() - awayT;
+  if (login && seg.id && d >= 2000) { const r = actRec(seg.id); r.leaves++; r.maxAway = Math.max(r.maxAway, d); }
+}
+const takeAct = () => { actFlush(); const p = pend; pend = { s: {} }; return Object.keys(p.s).length ? p : null; };
+const actCheck = () => actAway(document.hidden || !document.hasFocus());
+document.addEventListener('visibilitychange', actCheck);
+window.addEventListener('blur', () => actAway(true));
+window.addEventListener('focus', actCheck);
+window.addEventListener('pagehide', () => {
+  const a = takeAct();
+  if (a && login && navigator.sendBeacon) { try { navigator.sendBeacon(API, new Blob([JSON.stringify({ op: 'sync', login, act: a })], { type: 'text/plain' })); } catch (e) {} }
+});
+
+/* ---------- talking to the game server ---------- */
+async function api(op, extra) {
+  const act = takeAct();
+  const body = { op, login, draft, act, rev, ...(extra || {}) };
+  let res;
+  document.body.dataset.busy = '1';
+  try {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+    const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body), signal: ctl.signal });
+    clearTimeout(tm);
+    res = await r.json();
+    delete document.body.dataset.busy;
+  } catch (e) {
+    delete document.body.dataset.busy;
+    if (act) { for (const k in act.s) { const r = actRec(k), d = act.s[k]; r.ms += d.ms; r.awayMs += d.awayMs; r.leaves += d.leaves; r.maxAway = Math.max(r.maxAway, d.maxAway); } }
+    return { ok: false, net: true, err: 'Could not reach the game server. Check your internet connection and try again; nothing you locked has been lost.' };
+  }
+  if (res && res.rev != null) rev = res.rev;
+  return res || { ok: false, err: 'Unexpected reply from the game server.' };
+}
+const err = t => { const e = document.getElementById('err'); if (e) e.innerHTML = t ? `<p class="err">${esc(t)}</p>` : ''; };
+
+/* ---------- drawing ---------- */
+/* ---------- tape ---------- */
+function drawTape(T) {
+  const s = $('#svg'), box = $('#chart');
+  const W = box.clientWidth, H = box.clientHeight;
+  if (!W) return;
+  const labs = ['IPO', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'];
+  const vals = T ? T.path : [P0];
+  const lo = Math.min(30, ...vals) - 2, hi = Math.max(50, ...vals) + 2;
+  const ml = 40, mr = 14, mt = 24, mb = 26;
+  const x = i => ml + (i * (W - ml - mr)) / 7, y = v => mt + ((hi - v) * (H - mt - mb)) / (hi - lo);
+  const ticks = []; const stp = hi - lo > 40 ? 10 : 5;
+  for (let t = Math.ceil(lo / stp) * stp; t <= hi; t += stp) ticks.push(t);
+  let pts = vals.map((v, i) => `${x(i)},${y(v)}`).join(' ');
+  const last = vals.length - 1;
+  s.innerHTML = `<defs><linearGradient id="gf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--green)" stop-opacity=".22"/><stop offset="1" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>` +
+    ticks.map(t => `<line x1="${ml}" x2="${W - mr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${ml - 8}" y="${y(t) + 4}" text-anchor="end">$${t}</text>`).join('') +
+    `<line x1="${ml}" x2="${W - mr}" y1="${y(40)}" y2="${y(40)}" stroke="var(--gold)" stroke-dasharray="3 4" stroke-width="1.5"/><text x="${W - mr}" y="${y(40) + 16}" text-anchor="end" style="fill:var(--gold)">IPO $40</text>` +
+    labs.map((l, i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${l}</text>`).join('') +
+    (vals.length > 1 ? `<polygon points="${x(0)},${y(lo)} ${pts} ${x(last)},${y(lo)}" fill="url(#gf)"/><polyline points="${pts}" fill="none" stroke="var(--green)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>` : '') +
+    vals.map((v, i) => i === last ? `<circle cx="${x(i)}" cy="${y(v)}" r="9" fill="var(--spirit)" opacity=".25"/><circle cx="${x(i)}" cy="${y(v)}" r="5" fill="var(--spirit)" stroke="var(--surface)" stroke-width="2"/>` : `<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="var(--surface)" stroke="var(--green)" stroke-width="2"/>`).join('') +
+    `<text x="${Math.min(Math.max(x(last), ml + 30), W - mr - 30)}" y="${y(vals[last]) - 14}" text-anchor="middle" style="fill:var(--ink);font-weight:600;font-size:13px">$${vals[last].toFixed(2)}</text>`;
+}
+function renderTape(T) {
+  const px = T ? T.px : P0, ch = r2(px - P0);
+  const pxEl = $('#px'); const old = pxEl.textContent;
+  pxEl.textContent = '$' + px.toFixed(2);
+  if (old !== pxEl.textContent) { pxEl.classList.remove('flash'); void pxEl.offsetWidth; pxEl.classList.add('flash'); }
+  const c = $('#chg'); c.className = 'chg ' + (ch > 0 ? 'up' : ch < 0 ? 'down' : '');
+  c.textContent = T && T.ledger.length ? `${sg(ch)} (${(ch / P0 * 100).toFixed(1)}%)` : 'IPO price';
+  $('#sym').textContent = SYM;
+  $('#ledger').innerHTML = '<thead><tr><th>Stage</th><th class="r">Profit</th><th class="r">Expected</th><th class="r">Δ price</th></tr></thead><tbody>' +
+    (T && T.ledger.length ? T.ledger.map(l => `<tr><td>${l.sn}${l.partial ? ' (live)' : ''}</td><td class="r num">${fm(l.profit)}</td><td class="r num">${fm(l.exp)}</td><td class="r num ${l.mv >= 0 ? 'pos' : 'neg'}">${sg(l.mv)}</td></tr>`).join('') : '<tr><td colspan="4" class="note">No trades yet. Profits are $M. S1–S3 are per quarter or stage, S4 is annual, S5–S7 cover multi-year assets and deals.</td></tr>') + '</tbody>';
+  drawTape(T);
+}
+function renderRail(rl) {
+  const ck = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+  const items = STAGES.map((s, i) => ({ n: i + 1, t: s.t, done: rl && rl.done[i], now: rl && rl.now === i })).concat([{ n: 8, t: 'Report', done: false, now: !!(rl && rl.report) }]);
+  $('#rail').innerHTML = items.map(it => `<li class="${it.done ? 'done' : ''} ${it.now ? 'now' : ''}" ${it.now ? 'aria-current="step"' : ''}><span class="dot">${it.done ? ck : it.n}</span><span class="lbl">${it.t}</span></li>`).join('');
+}
+
+function drawDemand(m) {
+  const s = document.getElementById('dsvg'); if (!s) return;
+  const W = s.clientWidth, H = s.clientHeight; if (!W) return;
+  const lo = m.prices[0] - 6, hi = m.prices[2] + 6;
+  const qf = (pi, pj) => Math.max(0, m.AL - m.dB * pi + m.dC * pj);
+  const qmax = Math.ceil(Math.max(qf(lo, m.prices[2])) / 50) * 50;
+  const ml = 44, mr = W < 520 ? 16 : 112, mt = 14, mb = 44;
+  const x = p => ml + ((p - lo) * (W - ml - mr)) / (hi - lo), y = q => mt + ((qmax - q) * (H - mt - mb)) / qmax;
+  const cols = ['var(--down)', 'var(--gold)', 'var(--green)'];
+  let g = '';
+  for (let t = 0; t <= qmax; t += qmax > 250 ? 100 : 50) g += `<line x1="${ml}" x2="${W - mr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${ml - 8}" y="${y(t) + 4}" text-anchor="end">${t}k</text>`;
+  m.prices.forEach(p => { g += `<text x="${x(p)}" y="${H - 24}" text-anchor="middle">$${p}</text>`; });
+  g += `<text x="${(ml + W - mr) / 2}" y="${H - 3}" text-anchor="middle" style="font-size:11px">Larkspur's price per month</text>`;
+  m.prices.forEach((pj, j) => {
+    const pts = []; for (let p = lo; p <= hi + 0.01; p += (hi - lo) / 40) pts.push(`${x(p)},${y(qf(p, pj))}`);
+    g += `<polyline points="${pts.join(' ')}" fill="none" stroke="${cols[j]}" stroke-width="2.5"/>`;
+    m.prices.forEach((pi, i) => { g += `<circle cx="${x(pi)}" cy="${y(m.qt[i][j][0])}" r="4" fill="var(--surface)" stroke="${cols[j]}" stroke-width="2"/>`; });
+    if (W >= 520) g += `<text x="${x(hi) + 8}" y="${y(qf(hi, pj)) + 4}" style="fill:${cols[j]};font-weight:600">Meridian $${pj}</text>`;
+  });
+  s.innerHTML = g;
+  const leg = document.getElementById('dleg');
+  if (leg) leg.style.display = W < 520 ? 'flex' : 'none';
+}
+
+function drawTree(T) {
+  const s = document.getElementById('tsvg'); if (!s) return;
+  const box = s.parentElement, ov = document.getElementById('tleaf');
+  const W = s.clientWidth; if (!W) return;
+  const K = T.K;
+  const narrow = W < 560, leafW = Math.min(220, Math.max(150, Math.round(W * 0.34)));
+  const side = false;
+  const show = T.show, lv = T.lv || [0, 1, 2, 3, 4, 5].map(() => [0, 0]), okm = draft._ok6;
+  const names = ['Fight', 'Accommodate', 'Kestrel stays out', 'Fight', 'Accommodate', 'Kestrel stays out'];
+  const inp = (i, k) => {
+    const id = `t-${i}-${k}`, who = k ? 'Kestrel' : 'Larkspur';
+    if (k === 1 && (i === 2 || i === 5)) return `<input type="number" id="${id}" value="0.00" readonly class="given" aria-label="Kestrel total, ending ${'ABCDEF'[i]}">`;
+    const cls = okm ? (okm[i][k] ? 'good' : 'bad') : '';
+    return `<input type="number" step="0.01" id="${id}" data-d class="${cls}" value="${esc(val(id))}" aria-label="${who} total, ending ${'ABCDEF'[i]}">`;
+  };
+  ov.classList.toggle('narrow', !side);
+  ov.innerHTML = lv.map((v, i) => `<div class="lf" style="width:${leafW}px"><span class="lf-n">${'ABCDEF'[i]}. ${names[i]}</span>` +
+    (show ? `<span class="lf-v"><span>Larkspur <b>${n2(v[0])}</b></span><span>Kestrel <b>${n2(v[1])}</b></span></span>` : `<div class="lf-in"><label><span>Larkspur</span>${inp(i, 0)}</label><label><span>Kestrel</span>${inp(i, 1)}</label></div>`) + `</div>`).join('');
+  const cards = [...ov.children], ch = Math.max(...cards.map(c => c.offsetHeight));
+  const pad = 18, gap = 14, bgap = 30, Hneed = Math.ceil(pad * 2 + 6 * ch + 4 * gap + bgap);
+  if (Math.abs(box.offsetHeight - Hneed) > 2) box.style.height = Hneed + 'px';
+  const H = Hneed, x3 = W - leafW - 12;
+  const ys = [0, 1, 2, 3, 4, 5].map(i => pad + ch / 2 + i * (ch + gap) + (i > 2 ? bgap - gap : 0));
+  cards.forEach((c, i) => { c.style.left = x3 + 'px'; c.style.top = ys[i] + 'px'; });
+  const x0 = 16, x1 = x3 * (narrow ? 0.42 : 0.38), x2 = x3 * (narrow ? 0.78 : 0.74);
+  const yk = [(ys[0] + ys[2]) / 2, (ys[3] + ys[5]) / 2], yy = [(ys[0] + ys[1]) / 2, (ys[3] + ys[4]) / 2], yr = (yk[0] + yk[1]) / 2;
+  const hl = T.hl;
+  const ln = (a, b, c2, d, on) => `<line x1="${a}" y1="${b}" x2="${c2}" y2="${d}" stroke="${on ? 'var(--green)' : 'var(--line2)'}" stroke-width="${on ? 3 : 2}"/>`;
+  const lab = (x, y, t, anc = 'middle') => `<text x="${x}" y="${y}" text-anchor="${anc}">${t}</text>`;
+  const at = (a, b, c2, d, t) => [a + (c2 - a) * t, b + (d - b) * t];
+  const node = (x, y, t, who, below) => `<circle cx="${x}" cy="${y}" r="9" fill="${who === 'k' ? 'var(--gold)' : 'var(--green)'}"/>${lab(x, below ? y + 26 : y - 15, t)}`;
+  let g = '';
+  [narrow ? 'Commit' : `Commit $${K}M`, narrow ? 'No commit' : 'No commitment'].forEach((name, i) => {
+    const on = hl === i, yb = i * 3;
+    const r0 = at(x0, yr, x1, yk[i], 0.45), e0 = at(x1, yk[i], x2, yy[i], 0.5), o0 = at(x1, yk[i], x3, ys[yb + 2], 0.38);
+    g += ln(x0, yr, x1, yk[i], on) + lab(r0[0] + 10, r0[1] + (i ? -8 : 18), name, 'start');
+    g += ln(x1, yk[i], x2, yy[i], on) + lab(e0[0], e0[1] - 10, 'Enter');
+    g += ln(x1, yk[i], x3, ys[yb + 2], on) + lab(o0[0], o0[1] + 20, 'Stay out');
+    g += ln(x2, yy[i], x3, ys[yb], on) + ln(x2, yy[i], x3, ys[yb + 1], on);
+    g += node(x1, yk[i], 'Kestrel', 'k', i === 1) + node(x2, yy[i], 'You', 'y');
+  });
+  g += node(x0 + 9, yr, '', 'y') + lab(x0, yr + 26, 'You', 'start');
+  s.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  s.innerHTML = g;
+}
+
+function renderBoard(b) {
+  const el = $('#board'); if (!el) return;
+  if (!b || !b.rows || !b.rows.length) { el.hidden = true; return; }
+  el.hidden = false;
+  const k = b.upto, cols = Array.from({ length: k }, (_, i) => `<th class="r">S${i + 1}</th>`).join('');
+  $('#bsub').textContent = `Through stage ${k} · ${b.rows.length} team${b.rows.length === 1 ? '' : 's'}`;
+  $('#btab').innerHTML = `<thead><tr><th>#</th><th>Team</th>${cols}<th class="r">Price</th></tr></thead><tbody>` +
+    b.rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}${r.me ? ' <span class="note">(you)</span>' : ''}</td>` +
+      Array.from({ length: k }, (_, j) => j < r.mv.length ? `<td class="r num ${r.mv[j] >= 0 ? 'pos' : 'neg'}">${sg(r.mv[j])}</td>` : '<td class="r note">–</td>').join('') +
+      `<td class="r num"><b>$${r.px.toFixed(2)}</b>${r.n < k ? `<span class="note"> (S${r.n})</span>` : ''}</td></tr>`).join('') + '</tbody>';
+}
+let boardTimer = null;
+function pollBoard(on) {
+  clearInterval(boardTimer); boardTimer = null;
+  if (on) boardTimer = setInterval(async () => { if (busy || document.hidden || !login) return; const r = await api('board'); if (r.ok) renderBoard(r.board); }, 45000);
+}
+
+/* ---------- render a view from the server ---------- */
+function show(v) {
+  last = v; view = v.kind || 'stage';
+  if (v.patch) Object.assign(draft, v.patch);
+  $('#stage').innerHTML = v.html; document.body.dataset.view = view; localTimes();
+  renderRail(v.rail); renderTape(v.tape); renderBoard(v.board);
+  actTrack(v.track || null);
+  pollBoard(view === 'report' || (view === 'stage' && !v.track));
+  if (v.draw && v.draw.tree && document.getElementById('tsvg')) { drawTree(v.draw.tree); treeRO.observe(document.querySelector('.tree')); }
+  if (v.draw && v.draw.demand && document.getElementById('dsvg')) { drawDemand(v.draw.demand); demRO.observe(document.getElementById('dfig')); }
+  if (v.err) err(v.err);
+  if (v.top) window.scrollTo({ top: 0 });
+}
+function localTimes() { document.querySelectorAll('time.lt').forEach(t => { const d = new Date(t.getAttribute('datetime')); if (!isNaN(d)) t.textContent = d.toLocaleString(); }); }
+function home(msg) {
+  view = 'start'; document.body.dataset.view = 'start'; renderRail(null); renderTape(null); renderBoard(null); actTrack(null); pollBoard(false);
+  return api('home').then(r => {
+    $('#stage').innerHTML = r.ok ? r.html : `<div class="panel"><p class="err">${esc(r.err)}</p><p><button data-act="retry">Try again</button></p></div>`;
+    if (msg) err(msg);
+  });
+}
+const treeRO = new ResizeObserver(() => { if (last && last.draw && last.draw.tree && document.getElementById('tsvg')) drawTree(last.draw.tree); });
+const demRO = new ResizeObserver(() => { if (last && last.draw && last.draw.demand && document.getElementById('dsvg')) drawDemand(last.draw.demand); });
+const tapeRO = new ResizeObserver(() => drawTape(last && view !== 'start' ? last.tape : null));
+tapeRO.observe($('#chart'));
+
+/* ---------- copy & paste guards ---------- */
+const AI_MSG = "Don't use AI. Use your brain.";
+const editable = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['radio', 'checkbox', 'button'].includes(el.type)));
+function copyOK() {
+  if (view === 'report') return true;
+  if (editable(document.activeElement)) return true;
+  const n = window.getSelection && window.getSelection().anchorNode;
+  const el = n && (n.nodeType === 1 ? n : n.parentElement);
+  return !!(el && el.closest('.codebox'));
+}
+['copy', 'cut'].forEach(ev => document.addEventListener(ev, e => {
+  if (copyOK()) return;
+  e.preventDefault();
+  if (e.clipboardData) e.clipboardData.setData('text/plain', AI_MSG);
+}));
+document.addEventListener('dragstart', e => { if (!copyOK() && !editable(e.target)) e.preventDefault(); });
+const isRat = el => el && el.tagName === 'TEXTAREA' && document.getElementById(el.id + '-wc');
+function pnote(el, msg) {
+  let n = document.getElementById(el.id + '-pn');
+  if (!n) { n = document.createElement('div'); n.className = 'pnote'; n.id = el.id + '-pn'; const wc = document.getElementById(el.id + '-wc'); (wc || el).insertAdjacentElement('afterend', n); }
+  n.textContent = msg; clearTimeout(n._t); n._t = setTimeout(() => n.remove(), 4000);
+}
+document.addEventListener('paste', e => {
+  const t = e.target;
+  if (isRat(t)) { e.preventDefault(); pnote(t, 'Pasting is turned off here. Type your own reasoning.'); return; }
+  if (t && t.tagName === 'INPUT' && t.type === 'number') {
+    e.preventDefault();
+    if (t.readOnly || t.disabled) return;
+    const raw = (e.clipboardData && e.clipboardData.getData('text') || '').trim().replace(/[$,%\s]/g, '').replace(/^\((.*)\)$/, '-$1');
+    if (/^-?(\d+\.?\d*|\.\d+)$/.test(raw)) { t.value = raw; t.dispatchEvent(new Event('input', { bubbles: true })); }
+    else pnote(t, 'Only a single number can be pasted here.');
+  }
+}, true);
+document.addEventListener('beforeinput', e => {
+  if (isRat(e.target) && /^insertFrom(Paste|Drop|PasteAsQuotation)$/.test(e.inputType)) { e.preventDefault(); pnote(e.target, 'Pasting is turned off here. Type your own reasoning.'); }
+}, true);
+document.addEventListener('drop', e => { if (isRat(e.target)) { e.preventDefault(); pnote(e.target, 'Pasting is turned off here. Type your own reasoning.'); } }, true);
+
+
+
+/* ---------- PDF ---------- */
+/* ---------- PDF reports ---------- */
+let JSPDF = null;
+function loadPDF() {
+  if (window.jspdf) return Promise.resolve(window.jspdf.jsPDF);
+  return JSPDF || (JSPDF = new Promise((ok, no) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+    sc.onload = () => window.jspdf ? ok(window.jspdf.jsPDF) : (JSPDF = null, no(new Error('load')));
+    sc.onerror = () => { JSPDF = null; no(new Error('load')); };
+    document.head.appendChild(sc);
+  }));
+}
+const PDF_MAP = { '−': '-', 'δ': 'delta', 'φ': 'phi', 'π': 'pi', '≥': '>=', '≤': '<=', '→': '->', '≈': '~', ' ': ' ', ' ': ' ', ' ': ' ', '‑': '-' };
+const WIN = '—–‘’“”•…€™';
+const pdfTxt = t => String(t == null ? '' : t).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/[^\x00-\xff]/g, c => PDF_MAP[c] != null ? PDF_MAP[c] : (WIN.includes(c) ? c : '?'));
+
+function reportPDF(J, d) {
+  const doc = new J({ unit: 'pt', format: 'letter' });
+  const W = 612, H = 792, M = 54, CW = W - 2 * M;
+  const GREEN = [0, 78, 56], GOLD = [154, 119, 64], INK = [21, 21, 21], MUT = [94, 94, 92], LINE = [215, 212, 208], RED = [180, 35, 24];
+  let y = M;
+  const room = h => { if (y + h > H - M - 14) { doc.addPage(); y = M; } };
+  const font = (sz, st, col) => { doc.setFont('helvetica', st || 'normal'); doc.setFontSize(sz); doc.setTextColor(...(col || INK)); };
+  const para = (t, o = {}) => {
+    const sz = o.size || 10, lh = sz * 1.4; font(sz, o.style, o.color);
+    const lines = doc.splitTextToSize(pdfTxt(t), o.w || CW - (o.indent || 0));
+    lines.forEach(l => { room(lh); doc.text(l, M + (o.indent || 0), y + sz * 0.85); y += lh; });
+    y += o.after != null ? o.after : 4;
+  };
+  const rule = (col, wd) => { doc.setDrawColor(...(col || LINE)); doc.setLineWidth(wd || 0.6); doc.line(M, y, W - M, y); };
+  const table = (head, rows, widths, align) => {
+    const sz = 8.5, lh = 12;
+    const drawRow = (r, bold, fill) => {
+      const cells = r.map((c, k) => doc.splitTextToSize(pdfTxt(c), widths[k] - 8));
+      const h = Math.max(...cells.map(c => c.length)) * lh + 6;
+      room(h);
+      if (fill) { doc.setFillColor(246, 244, 240); doc.rect(M, y, CW, h, 'F'); }
+      font(sz, bold ? 'bold' : 'normal', bold ? INK : INK);
+      let x = M;
+      cells.forEach((c, k) => { c.forEach((ln, q) => { const right = align && align[k] === 'r'; doc.text(ln, right ? x + widths[k] - 4 : x + 4, y + 4 + sz * 0.85 + q * lh, right ? { align: 'right' } : undefined); }); x += widths[k]; });
+      y += h; doc.setDrawColor(...LINE); doc.setLineWidth(0.4); doc.line(M, y, W - M, y);
+    };
+    drawRow(head, true, true); rows.forEach(r => drawRow(r, r[0] === 'Total', false)); y += 10;
+  };
+  const h2 = t => { room(60); y += 8; font(13, 'bold', GREEN); doc.text(pdfTxt(t), M, y + 11); y += 18; rule(GREEN, 0.8); y += 8; };
+
+  doc.setFillColor(...GREEN); doc.rect(0, 0, W, 8, 'F');
+  doc.setFillColor(253, 183, 20); doc.rect(0, 8, W, 2, 'F');
+  para(`${FIRM} · Order Flow`, { size: 9, style: 'bold', color: GOLD, after: 2 });
+  para(`${d.firm} run report${d.ga ? ' (instructor copy)' : ''}`, { size: 20, style: 'bold', color: GREEN, after: 4 });
+  para(`Team key ${d.key}${d.members ? '  ·  ' + d.members : ''}${d.start ? '  ·  started ' + new Date(d.start).toLocaleString() : ''}`, { size: 9.5, color: MUT, after: 10 });
+  if (d.ga) para(d.ga.ok ? 'Run code is intact.' : 'Warning: this run code was edited after it was issued.', { size: 10.5, style: 'bold', color: d.ga.ok ? GREEN : RED, after: 8 });
+  const kp = d.kp;
+  room(52); const kw = CW / kp.length;
+  doc.setDrawColor(...LINE); doc.setLineWidth(0.6); doc.rect(M, y, CW, 46);
+  kp.forEach((k, i) => { const x = M + i * kw; if (i) doc.line(x, y, x, y + 46); font(13, 'bold', i === 0 ? GREEN : INK); doc.text(pdfTxt(k[0]), x + 8, y + 20); font(7.5, 'normal', MUT); doc.text(doc.splitTextToSize(k[1], kw - 14), x + 8, y + 32); });
+  y += 60;
+  h2('Share price, stage by stage');
+  table(['Stage', 'Your profit', 'Market expected', 'Best', 'Price move', 'Share price'],
+    d.ledger,
+    [168, 68, 76, 64, 64, 64], ['l', 'r', 'r', 'r', 'r', 'r']);
+  d.sections.forEach(s => {
+    h2(`${s.title}  (${s.ch})`);
+    const lab = t => { room(28); font(8.5, 'bold', GOLD); doc.text(t, M, y + 8); y += 13; };
+    lab('Decision'); para(s.did);
+    lab('Rationale'); s.rat.filter(Boolean).forEach(x => para('“' + x + '”', { style: 'italic', indent: 10 }));
+    lab('Outcome'); para(s.got);
+    lab('Economics'); para(s.econ);
+    lab('For your paper'); para(s.q, { color: MUT });
+    if (s.locked) para('Locked ' + new Date(s.locked).toLocaleString(), { size: 8, color: MUT });
+  });
+/*GA{*/
+  if (d.ga) {
+    h2('Activity log');
+    para(d.ga.note, { size: 8.5, color: MUT, after: 8 });
+    const ar = d.ga.act;
+    if (ar.length) table(['Stage', 'On page', 'Left', 'Time away', 'Longest away'], ar, [200, 76, 76, 76, 76], ['l', 'r', 'r', 'r', 'r']);
+    else para('This run code has no activity log.');
+    if (d.ga.resume) para(d.ga.resume, { size: 8.5, color: MUT });
+    h2('Answer key');
+    table(['Item', 'Detail'], d.ga.answers, [120, CW - 120]);
+  }
+/*}GA*/
+  h2('Run code');
+  para('A backup of every decision in this report.', { size: 8.5, color: MUT, after: 6 });
+  const code = d.code; doc.setFont('courier', 'normal'); doc.setFontSize(7); doc.setTextColor(...INK);
+  for (let k = 0; k < code.length; k += 112) { room(9); doc.text(code.slice(k, k + 112), M, y + 6); y += 9; }
+  const n = doc.getNumberOfPages();
+  for (let p = 1; p <= n; p++) { doc.setPage(p); font(7.5, 'normal', MUT); doc.text(pdfTxt(`Order Flow · ${d.firm} · ${d.key}`), M, H - 30); doc.text(`Page ${p} of ${n}`, W - M, H - 30, { align: 'right' }); }
+  return doc.output('blob');
+}
+
+async function savePDF(d, btn) {
+  const lab = btn.textContent; btn.textContent = 'Preparing PDF…'; btn.disabled = true; err('');
+  try {
+    const J = await loadPDF();
+    const blob = reportPDF(J, d);
+    const name = `OrderFlow-${String(d.firm || 'team').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team'}-${d.key}${d.ga ? '-instructor' : ''}.pdf`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e) { err('Could not build the PDF. Check your internet connection and try again, or use Copy full report.'); }
+  btn.textContent = lab; btn.disabled = false;
+}
+
+/* ---------- events ---------- */
+document.addEventListener('input', e => {
+  const t = e.target; if (!t.matches('[data-d]')) return;
+  if (t.type === 'radio') draft[t.name] = t.value; else draft[t.id] = t.value;
+  const wc = document.getElementById(t.id + '-wc');
+  if (wc) { const n = +wc.dataset.min, w = words(t.value); wc.textContent = `${w} / ${n} words minimum`; wc.classList.toggle('ok', w >= n); }
+  if ((t.name === 's3s' || t.name === 'mlp') && login) refresh();
+});
+async function refresh() { if (busy) return; busy = true; const r = await api('view'); busy = false; if (r.ok) show(r); else err(r.err); }
+let reportCache = null;
+async function getReport() { if (reportCache) return reportCache; const r = await api('report'); if (r.ok) reportCache = r; return r; }
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  if (b.tagName === 'A') e.preventDefault();
+  const a = b.dataset.act;
+  if (a === 'exit') { login = null; LS.del('of-login'); draft = {}; last = null; reportCache = null; rev = 0; home(); window.scrollTo({ top: 0 }); return; }
+  if (a === 'retry') { boot(); return; }
+  if (a === 'copycode') {
+    const c = document.querySelector('.codebox');
+    try { await navigator.clipboard.writeText(c ? c.textContent : ''); b.textContent = 'Copied'; } catch (x) { err('Copy was blocked. Select the text by hand instead.'); }
+    return;
+  }
+  if (a === 'copymd' || a === 'pdf') {
+    const r = await getReport(); if (!r.ok) return err(r.err);
+    if (a === 'pdf') return savePDF(r.pdf, b);
+    try { await navigator.clipboard.writeText(r.md); b.textContent = 'Copied'; } catch (x) { err('Copy was blocked. Select the text by hand instead.'); }
+    return;
+  }
+  if (busy) return;
+  busy = true; b.disabled = true;
+  let r;
+  if (a === 'begin') {
+    const k = String(draft.k || '').trim().toUpperCase(), f = String(draft.fn || '').trim();
+    if (k.length < 3) { busy = false; b.disabled = false; return err('Enter the team key your GA gave you.'); }
+    login = k;
+    r = await api('start', { firm: f, members: String(draft.mem || '').trim() });
+    if (!r.ok) { login = null; busy = false; b.disabled = false; return err(r.err); }
+    LS.set('of-login', login); draft = {}; window.scrollTo({ top: 0 });
+  } else {
+    r = await api('act', { a, v: b.dataset.v });
+  }
+  busy = false; b.disabled = false;
+  if (r.ok) show(r); else err(r.err);
+});
+setInterval(async () => { if (!busy && login && seg.id && !document.hidden) { const a = takeAct(); if (!a) return; const r = await api('sync', { act: a }); } }, 60000);
+
+async function boot() {
+  if (!login) return home();
+  const r = await api('start');
+  if (r.ok) { show(r); return; }
+  if (r.code === 'nokey') { login = null; LS.del('of-login'); return home(r.err); }
+  $('#stage').innerHTML = `<div class="panel"><p class="err">${esc(r.err)}</p><p><button data-act="retry">Try again</button></p></div>`;
+}
+renderRail(null); renderTape(null);
+boot();
+
+}
+</script>
+</body>
+</html>
