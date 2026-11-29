@@ -246,6 +246,7 @@ footer a{color:var(--mut)}
 .board{margin-top:18px}
 .btab td,.btab th{padding:7px 5px;font-size:13px;white-space:nowrap}
 button.sm{padding:6px 12px;font-size:13px;min-height:34px}
+.rs details.setup summary{cursor:pointer;font-weight:600;padding:4px 0}
 .card-h{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
 </style>
 </head>
@@ -402,6 +403,20 @@ function reportPDF(J, d) {
   d.sections.forEach(s => {
     h2(`${s.title}  (${s.ch})`);
     const lab = t => { room(28); font(8.5, 'bold', GOLD); doc.text(t, M, y + 8); y += 13; };
+    if (s.setup && s.setup.length) {
+      lab('The question and data');
+      s.setup.forEach(b => {
+        if (b.t === 'h') para(b.x, { size: 9.5, style: 'bold', after: 2 });
+        else if (b.t === 'li') para('\u2022 ' + b.x, { size: 9.5, indent: 10 });
+        else if (b.t === 'p') para(b.x, { size: 9.5 });
+        else if (b.t === 'tbl' && b.rows.length) {
+          const head = b.head || b.rows[0], rows = b.head ? b.rows : b.rows.slice(1), n = head.length;
+          const w0 = n === 1 ? CW : CW * (n === 2 ? 0.6 : 0.3), wr = n === 1 ? 0 : (CW - w0) / (n - 1);
+          table(head, rows, [w0, ...Array(Math.max(0, n - 1)).fill(wr)]);
+        }
+      });
+      y += 4;
+    }
     lab('Decision'); para(s.did);
     lab('Rationale'); s.rat.filter(Boolean).forEach(x => para('“' + x + '”', { style: 'italic', indent: 10 }));
     lab('Outcome'); para(s.got);
