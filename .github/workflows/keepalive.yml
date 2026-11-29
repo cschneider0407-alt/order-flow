@@ -1,0 +1,11 @@
+name: Keep the game server awake
+on:
+  schedule:
+    - cron: '17 11 * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the Order Flow server
+        run: curl -fsS "https://pfbzaolssbdhqyiqzrgt.supabase.co/functions/v1/order-flow"
