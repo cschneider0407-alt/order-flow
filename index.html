@@ -298,6 +298,25 @@ let login = LS.get('of-login'), draft = {}, view = 'start', last = null, rev = 0
 /* ---------- activity log: kept as a delta and sent with each request ---------- */
 let seg = { id: null, t: 0 }, away = false, awayT = 0, pend = { s: {} };
 const actRec = id => (pend.s[id] = pend.s[id] || { ms: 0, awayMs: 0, leaves: 0, maxAway: 0 });
+const flag = (k, n = 1) => { if (login && seg.id) { const r = actRec(seg.id); r[k] = (r[k] || 0) + n; } };
+/* integrity signals: screenshot shortcuts, text without keystrokes, clicks without mouse movement, scripted actions, automated browser */
+let lastKey = 0, lastMove = 0, lastPtr = 'mouse', shotKeys = 0;
+document.addEventListener('keydown', e => {
+  if (!e.isTrusted) return;
+  lastKey = Date.now();
+  if (e.key === 'PrintScreen') flag('shot');
+  else if ((e.metaKey || e.key === 'Meta' || e.key === 'OS') && e.shiftKey && /^(s|S|3|4|5)$/.test(e.key)) flag('shot');
+  else if ((e.key === 'Meta' || e.key === 'OS' || e.key === 'Shift') && (e.metaKey || e.getModifierState && e.getModifierState('Meta')) && e.shiftKey) shotKeys = Date.now();
+}, true);
+document.addEventListener('keyup', e => { if (e.isTrusted && e.key === 'PrintScreen') { if (Date.now() - lastKey > 300) flag('shot'); } }, true);
+window.addEventListener('blur', () => { if (shotKeys && Date.now() - shotKeys < 1500) { flag('shot'); shotKeys = 0; } });
+document.addEventListener('pointermove', e => { if (e.isTrusted && e.pointerType === 'mouse') lastMove = Date.now(); }, true);
+document.addEventListener('pointerdown', e => { if (e.isTrusted) lastPtr = e.pointerType || 'mouse'; }, true);
+['click', 'input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+  if (!e.isTrusted) { e.stopImmediatePropagation(); if (ev !== 'change') flag('sc'); }
+}, true));
+let wdSent = false;
+const checkWD = () => { if (!wdSent && navigator.webdriver === true && login && seg.id) { const r = actRec(seg.id); r.wd = 1; wdSent = true; } };
 function actFlush() {
   const t = Date.now();
   if (login && seg.id) { const r = actRec(seg.id); if (away) r.awayMs += t - seg.t; else r.ms += t - seg.t; }
@@ -527,7 +546,7 @@ document.addEventListener('paste', e => {
     e.preventDefault();
     if (t.readOnly || t.disabled) return;
     const raw = (e.clipboardData && e.clipboardData.getData('text') || '').trim().replace(/[$,%\s]/g, '').replace(/^\((.*)\)$/, '-$1');
-    if (/^-?(\d+\.?\d*|\.\d+)$/.test(raw)) { t.value = raw; t.dispatchEvent(new Event('input', { bubbles: true })); }
+    if (/^-?(\d+\.?\d*|\.\d+)$/.test(raw)) { t.value = raw; if (t.matches('[data-d]')) draft[t.id] = raw; }
     else pnote(t, 'Only a single number can be pasted here.');
   }
 }, true);
@@ -630,7 +649,7 @@ function reportPDF(J, d) {
     h2('Activity log');
     para(d.ga.note, { size: 8.5, color: MUT, after: 8 });
     const ar = d.ga.act;
-    if (ar.length) table(['Stage', 'On page', 'Left', 'Time away', 'Longest away'], ar, [200, 76, 76, 76, 76], ['l', 'r', 'r', 'r', 'r']);
+    if (ar.length) table(['Stage', 'On page', 'Left', 'Away', 'Longest', 'Flags'], ar, [118, 50, 34, 48, 50, CW - 300], ['l', 'r', 'r', 'r', 'r', 'l']);
     else para('This run code has no activity log.');
     if (d.ga.resume) para(d.ga.resume, { size: 8.5, color: MUT });
     h2('Answer key');
@@ -660,6 +679,9 @@ async function savePDF(d, btn) {
 /* ---------- events ---------- */
 document.addEventListener('input', e => {
   const t = e.target; if (!t.matches('[data-d]')) return;
+  if (t.tagName === 'TEXTAREA' && typeof e.data === 'string' && /^insert(Text|ReplacementText|CompositionText)?$/.test(e.inputType || 'insertText')) {
+    const n = e.data.length; flag('tk', n); if (Date.now() - lastKey > 250) flag('nk', n);
+  }
   if (t.type === 'radio') draft[t.name] = t.value; else draft[t.id] = t.value;
   const wc = document.getElementById(t.id + '-wc');
   if (wc) { const n = +wc.dataset.min, w = words(t.value); wc.textContent = `${w} / ${n} words minimum`; wc.classList.toggle('ok', w >= n); }
@@ -672,6 +694,8 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   if (b.tagName === 'A') e.preventDefault();
   const a = b.dataset.act;
+  if (e.detail > 0 && lastPtr === 'mouse' && Date.now() - lastMove > 3000 && a !== 'exit') flag('nm');
+  checkWD();
   if (a === 'exit') { login = null; LS.del('of-login'); draft = {}; last = null; reportCache = null; rev = 0; home(); window.scrollTo({ top: 0 }); return; }
   if (a === 'retry') { boot(); return; }
   if (a === 'copycode') {

@@ -429,7 +429,7 @@ function reportPDF(J, d) {
     h2('Activity log');
     para(d.ga.note, { size: 8.5, color: MUT, after: 8 });
     const ar = d.ga.act;
-    if (ar.length) table(['Stage', 'On page', 'Left', 'Time away', 'Longest away'], ar, [200, 76, 76, 76, 76], ['l', 'r', 'r', 'r', 'r']);
+    if (ar.length) table(['Stage', 'On page', 'Left', 'Away', 'Longest', 'Flags'], ar, [118, 50, 34, 48, 50, CW - 300], ['l', 'r', 'r', 'r', 'r', 'l']);
     else para('This run code has no activity log.');
     if (d.ga.resume) para(d.ga.resume, { size: 8.5, color: MUT });
     h2('Answer key');
