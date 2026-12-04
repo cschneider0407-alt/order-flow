@@ -460,10 +460,11 @@ function drawTree(T) {
   const at = (a, b, c2, d, t) => [a + (c2 - a) * t, b + (d - b) * t];
   const node = (x, y, t, who, below) => `<circle cx="${x}" cy="${y}" r="9" fill="${who === 'k' ? 'var(--gold)' : 'var(--green)'}"/>${lab(x, below ? y + 26 : y - 15, t)}`;
   let g = '';
-  [narrow ? 'Commit' : `Commit $${K}M`, narrow ? 'No commit' : 'No commitment'].forEach((name, i) => {
+  const labN = (x, y, lines) => `<text x="${x}" y="${y}" text-anchor="start">${lines.map((t, k) => `<tspan x="${x}" dy="${k ? 16 : 0}">${t}</tspan>`).join('')}</text>`;
+  [narrow ? ['Commit to', 'Infrastructure', 'Now'] : ['Commit to Infrastructure Now', `($${K}M)`], [narrow ? 'No commit' : 'No commitment']].forEach((name, i) => {
     const on = hl === i, yb = i * 3;
     const r0 = at(x0, yr, x1, yk[i], 0.45), e0 = at(x1, yk[i], x2, yy[i], 0.5), o0 = at(x1, yk[i], x3, ys[yb + 2], 0.38);
-    g += ln(x0, yr, x1, yk[i], on) + lab(r0[0] + 10, r0[1] + (i ? -8 : 18), name, 'start');
+    g += ln(x0, yr, x1, yk[i], on) + labN(r0[0] + 10, r0[1] + (i ? -8 : 18), name);
     g += ln(x1, yk[i], x2, yy[i], on) + lab(e0[0], e0[1] - 10, 'Enter');
     g += ln(x1, yk[i], x3, ys[yb + 2], on) + lab(o0[0], o0[1] + 20, 'Stay out');
     g += ln(x2, yy[i], x3, ys[yb], on) + ln(x2, yy[i], x3, ys[yb + 1], on);
